@@ -1,10 +1,8 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const mongoose = require('mongoose');
 const app = express();
 const PORT = 3000;
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/tp_joueur_express';
 
 const joueursFile = path.join(__dirname, 'data', 'joueurs.json');
 const equipesFile = path.join(__dirname, 'data', 'equipes.json');
@@ -13,46 +11,8 @@ function readJson(file) {
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
-const equipeSchema = new mongoose.Schema(
-  {
-    id: { type: Number, required: true, unique: true },
-    nom: { type: String, required: true },
-    pays: { type: String, required: true }
-  },
-  { versionKey: false }
-);
-
-const joueurSchema = new mongoose.Schema(
-  {
-    id: { type: Number, required: true, unique: true },
-    idEquipe: { type: Number, required: true },
-    nom: { type: String, required: true },
-    numero: { type: Number, required: true },
-    poste: { type: String, required: true }
-  },
-  { versionKey: false }
-);
-
-const Equipe = mongoose.model('Equipe', equipeSchema);
-const Joueur = mongoose.model('Joueur', joueurSchema);
-
-async function seedIfEmpty() {
-  const nbJoueurs = await Joueur.countDocuments();
-  const nbEquipes = await Equipe.countDocuments();
-
-  if (nbEquipes === 0) {
-    const equipes = readJson(equipesFile);
-    if (equipes.length) {
-      await Equipe.insertMany(equipes);
-    }
-  }
-
-  if (nbJoueurs === 0) {
-    const joueurs = readJson(joueursFile);
-    if (joueurs.length) {
-      await Joueur.insertMany(joueurs);
-    }
-  }
+function writeJoueurs(joueurs) {
+  fs.writeFileSync(joueursFile, JSON.stringify(joueurs, null, 2), 'utf8');
 }
 
 app.use(express.json());
@@ -62,21 +22,23 @@ app.get('/', (req, res) => {
 });
 
 // CRUD joueur
-app.get('/api/joueurs', async (req, res) => {
-  const joueurs = await Joueur.find().sort({ id: 1 });
+app.get('/api/joueurs', (req, res) => {
+  const joueurs = readJson(joueursFile);
   res.json(joueurs);
 });
 
-app.get('/api/joueurs/:id', async (req, res) => {
+app.get('/api/joueurs/:id', (req, res) => {
+  const joueurs = readJson(joueursFile);
   const id = Number(req.params.id);
-  const joueur = await Joueur.findOne({ id });
+  const joueur = joueurs.find((j) => j.id === id);
   if (!joueur) {
     return res.status(404).json({ message: 'Joueur introuvable' });
   }
   return res.json(joueur);
 });
 
-app.post('/api/joueurs', async (req, res) => {
+app.post('/api/joueurs', (req, res) => {
+  const joueurs = readJson(joueursFile);
   const { idEquipe, nom, numero, poste } = req.body;
   if (!nom || !poste || !idEquipe || !numero) {
     return res.status(400).json({
@@ -84,8 +46,7 @@ app.post('/api/joueurs', async (req, res) => {
     });
   }
 
-  const last = await Joueur.findOne().sort({ id: -1 });
-  const newId = last ? last.id + 1 : 1;
+  const newId = joueurs.length ? joueurs[joueurs.length - 1].id + 1 : 1;
   const nouveauJoueur = {
     id: newId,
     idEquipe: Number(idEquipe),
@@ -94,12 +55,19 @@ app.post('/api/joueurs', async (req, res) => {
     poste
   };
 
-  await Joueur.create(nouveauJoueur);
+  joueurs.push(nouveauJoueur);
+  writeJoueurs(joueurs);
   return res.status(201).json(nouveauJoueur);
 });
 
-app.put('/api/joueurs/:id', async (req, res) => {
+app.put('/api/joueurs/:id', (req, res) => {
+  const joueurs = readJson(joueursFile);
   const id = Number(req.params.id);
+  const joueur = joueurs.find((j) => j.id === id);
+  if (!joueur) {
+    return res.status(404).json({ message: 'Joueur introuvable' });
+  }
+
   const { idEquipe, nom, numero, poste } = req.body;
   if (!nom || !poste || !idEquipe || !numero) {
     return res.status(400).json({
@@ -107,50 +75,47 @@ app.put('/api/joueurs/:id', async (req, res) => {
     });
   }
 
-  const joueur = await Joueur.findOneAndUpdate(
-    { id },
-    {
-      idEquipe: Number(idEquipe),
-      nom,
-      numero: Number(numero),
-      poste
-    },
-    { new: true }
-  );
+  joueur.idEquipe = Number(idEquipe);
+  joueur.nom = nom;
+  joueur.numero = Number(numero);
+  joueur.poste = poste;
 
-  if (!joueur) {
-    return res.status(404).json({ message: 'Joueur introuvable' });
-  }
-
+  writeJoueurs(joueurs);
   return res.json(joueur);
 });
 
-app.delete('/api/joueurs/:id', async (req, res) => {
+app.delete('/api/joueurs/:id', (req, res) => {
+  const joueurs = readJson(joueursFile);
   const id = Number(req.params.id);
-  const supprime = await Joueur.findOneAndDelete({ id });
-  if (!supprime) {
+  const index = joueurs.findIndex((j) => j.id === id);
+  if (index === -1) {
     return res.status(404).json({ message: 'Joueur introuvable' });
   }
 
+  const [supprime] = joueurs.splice(index, 1);
+  writeJoueurs(joueurs);
   return res.json(supprime);
 });
 
 // Joueurs d'une equipe
-app.get('/api/equipes/:idEquipe/joueurs', async (req, res) => {
+app.get('/api/equipes/:idEquipe/joueurs', (req, res) => {
+  const joueurs = readJson(joueursFile);
   const idEquipe = Number(req.params.idEquipe);
-  const filtered = await Joueur.find({ idEquipe }).sort({ id: 1 });
+  const filtered = joueurs.filter((j) => j.idEquipe === idEquipe);
   return res.json(filtered);
 });
 
 // Equipe d'un joueur
-app.get('/api/joueurs/:id/equipe', async (req, res) => {
+app.get('/api/joueurs/:id/equipe', (req, res) => {
+  const joueurs = readJson(joueursFile);
+  const equipes = readJson(equipesFile);
   const id = Number(req.params.id);
-  const joueur = await Joueur.findOne({ id });
+  const joueur = joueurs.find((j) => j.id === id);
   if (!joueur) {
     return res.status(404).json({ message: 'Joueur introuvable' });
   }
 
-  const equipe = await Equipe.findOne({ id: joueur.idEquipe });
+  const equipe = equipes.find((e) => e.id === joueur.idEquipe);
   if (!equipe) {
     return res.status(404).json({ message: 'Equipe introuvable pour ce joueur' });
   }
@@ -159,27 +124,13 @@ app.get('/api/joueurs/:id/equipe', async (req, res) => {
 });
 
 // Recherche joueur par nom
-app.get('/api/joueurs/recherche/nom/:nom', async (req, res) => {
+app.get('/api/joueurs/recherche/nom/:nom', (req, res) => {
+  const joueurs = readJson(joueursFile);
   const nom = req.params.nom.toLowerCase();
-  const resultats = await Joueur.find({ nom: { $regex: nom, $options: 'i' } }).sort({ id: 1 });
+  const resultats = joueurs.filter((j) => String(j.nom).toLowerCase().includes(nom));
   return res.json(resultats);
 });
 
-app.use((error, req, res, next) => {
-  console.error(error);
-  res.status(500).json({ message: 'Erreur serveur' });
+app.listen(PORT, () => {
+  console.log(`Serveur lance sur http://localhost:${PORT}`);
 });
-
-mongoose
-  .connect(MONGODB_URI)
-  .then(async () => {
-    await seedIfEmpty();
-    app.listen(PORT, () => {
-      console.log(`Serveur lance sur http://localhost:${PORT}`);
-      console.log(`Mongo connecte: ${MONGODB_URI}`);
-    });
-  })
-  .catch((error) => {
-    console.error('Erreur connexion MongoDB:', error.message);
-    process.exit(1);
-  });

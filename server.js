@@ -1,17 +1,8 @@
 const express = require('express');
-const fs = require('fs');
-const path = require('path');
 const mongoose = require('mongoose');
 const app = express();
 const PORT = 3000;
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/tp_joueur_express';
-
-const joueursFile = path.join(__dirname, 'data', 'joueurs.json');
-const equipesFile = path.join(__dirname, 'data', 'equipes.json');
-
-function readJson(file) {
-  return JSON.parse(fs.readFileSync(file, 'utf8'));
-}
 
 const equipeSchema = new mongoose.Schema(
   {
@@ -35,25 +26,6 @@ const joueurSchema = new mongoose.Schema(
 
 const Equipe = mongoose.model('Equipe', equipeSchema);
 const Joueur = mongoose.model('Joueur', joueurSchema);
-
-async function seedIfEmpty() {
-  const nbJoueurs = await Joueur.countDocuments();
-  const nbEquipes = await Equipe.countDocuments();
-
-  if (nbEquipes === 0) {
-    const equipes = readJson(equipesFile);
-    if (equipes.length) {
-      await Equipe.insertMany(equipes);
-    }
-  }
-
-  if (nbJoueurs === 0) {
-    const joueurs = readJson(joueursFile);
-    if (joueurs.length) {
-      await Joueur.insertMany(joueurs);
-    }
-  }
-}
 
 app.use(express.json());
 
@@ -172,8 +144,7 @@ app.use((error, req, res, next) => {
 
 mongoose
   .connect(MONGODB_URI)
-  .then(async () => {
-    await seedIfEmpty();
+  .then(() => {
     app.listen(PORT, () => {
       console.log(`Serveur lance sur http://localhost:${PORT}`);
       console.log(`Mongo connecte: ${MONGODB_URI}`);
